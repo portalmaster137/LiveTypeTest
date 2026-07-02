@@ -1,10 +1,13 @@
-# Python-generated files
-__pycache__/
-*.py[oc]
+# Rust build artifacts
+/target/
+**/target/
+Cargo.lock.bak
+
+# Legacy Python artifacts (the app moved to Rust; leftovers from the old toolchain)
 build/
 dist/
-wheels/
-*.egg-info
-
-# Virtual environments
 .venv
+__pycache__/
+
+# Editor/OS cruft
+.DS_Store

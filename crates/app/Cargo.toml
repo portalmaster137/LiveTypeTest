@@ -1,0 +1,33 @@
+[package]
+name = "livechat"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "Live, character-by-character CLI chat (host + clients over TCP)."
+
+[dependencies]
+livechat-protocol = { path = "../protocol" }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "io-std", "sync", "time", "signal"] }
+ratatui = "0.30"
+crossterm = { version = "0.29", features = ["event-stream"] }
+futures = "0.3"
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "io-std", "sync", "time", "signal", "test-util"] }
+
+[[bin]]
+name = "livechat"
+path = "src/main.rs"
+
+[[example]]
+name = "rust_client_raw"
+path = "examples/rust_client_raw.rs"
+
+[[example]]
+name = "rust_host_raw"
+path = "examples/rust_host_raw.rs"

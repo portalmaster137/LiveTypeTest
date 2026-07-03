@@ -40,6 +40,10 @@ pub struct HostConfig {
     pub password: String,
     pub name: String,
     pub bind: String,
+    /// Shareable connection string the host renders for clients to paste. Pre-built by the
+    /// caller (it depends on the *advertised* address, not the bind address) and simply emitted
+    /// to the UI here.
+    pub connect: Option<String>,
 }
 
 /// In-memory state for one participant (a client connection or the host itself).
@@ -97,6 +101,11 @@ pub async fn run(
     let local = listener.local_addr().ok();
 
     let (actor_tx, actor_rx) = mpsc::channel::<HostCmd>(128);
+
+    // Surface the shareable connection string (if the caller built one) before anything else.
+    if let Some(s) = cfg.connect {
+        let _ = event_tx.send(UiEvent::ConnectString { text: s }).await;
+    }
 
     // Forward UI commands (SendState -> HostSendState, Shutdown -> Shutdown) to the actor.
     tokio::spawn(forward_ui(cmd_rx, actor_tx.clone()));

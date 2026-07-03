@@ -11,7 +11,9 @@
 
 use std::io;
 
-use crossterm::event::{Event, EventStream, KeyCode, KeyEvent, KeyModifiers};
+use crossterm::event::{
+    Event, EventStream, KeyCode, KeyEvent, KeyEventKind, KeyModifiers,
+};
 use futures::StreamExt;
 use ratatui::backend::Backend;
 use ratatui::layout::Rect;
@@ -43,6 +45,8 @@ pub struct AppState {
     pub name: Option<String>,
     pub peers: Vec<PeerState>,
     pub status: String,
+    /// The host's shareable connection string, shown on its own line below the status line.
+    pub connect: Option<String>,
     pub welcomed: bool,
     pub rejected: Option<String>,
     pub disconnected: bool,
@@ -64,6 +68,7 @@ impl AppState {
             name: None,
             peers: Vec::new(),
             status: "starting…".into(),
+            connect: None,
             welcomed: false,
             rejected: None,
             disconnected: false,
@@ -109,6 +114,9 @@ impl AppState {
             UiEvent::Rejected { reason } => {
                 self.rejected = Some(reason.clone());
                 self.status = format!("rejected: {reason}");
+            }
+            UiEvent::ConnectString { text } => {
+                self.connect = Some(text);
             }
             UiEvent::Status { text } => {
                 self.status = text;
@@ -162,7 +170,7 @@ where
 
     loop {
         let size = terminal.size()?;
-        let (_, _, _, editor_area) = layout(size.into());
+        let (_, _, _, _, editor_area) = layout(size.into(), state.connect.is_some());
         let ew = editor_area.width.saturating_sub(2) as usize;
         let eh = editor_area.height.saturating_sub(2) as usize;
         editor.ensure_visible(ew, eh);
@@ -221,8 +229,14 @@ async fn handle_event(
     cmd_tx: &mpsc::Sender<UiCommand>,
     editor_width: usize,
 ) -> anyhow::Result<Action> {
+    // Windows' console backend fires a `Release` (and `Repeat` while held) event for every
+    // keypress in addition to `Press`; Unix only fires `Press`. Without filtering, each keystroke
+    // is processed twice on Windows — every typed character is doubled. Act on press/repeat only.
     match ev {
-        Event::Key(k) => handle_key(state, editor, k, cmd_tx, editor_width).await,
+        Event::Key(k) if matches!(k.kind, KeyEventKind::Press | KeyEventKind::Repeat) => {
+            handle_key(state, editor, k, cmd_tx, editor_width).await
+        }
+        Event::Key(_) => Ok(Action::Continue),
         Event::Resize(_, _) => Ok(Action::Continue),
         _ => Ok(Action::Continue),
     }
@@ -305,29 +319,43 @@ async fn handle_key(
 const EDITOR_HEIGHT: u16 = 6;
 const STATUS_HEIGHT: u16 = 1;
 const LABEL_HEIGHT: u16 = 1;
+const CONNECT_HEIGHT: u16 = 1;
 
-/// Compute the four stacked areas from the whole screen.
-fn layout(area: Rect) -> (Rect, Rect, Rect, Rect) {
-    let fixed = STATUS_HEIGHT + LABEL_HEIGHT + EDITOR_HEIGHT;
+/// Compute the stacked areas from the whole screen. Returns `(status, connect, peers, label,
+/// editor)`; the connect area has zero height when there's no connection string to show so the
+/// peer area can use the extra row.
+fn layout(area: Rect, show_connect: bool) -> (Rect, Rect, Rect, Rect, Rect) {
+    let connect_h = if show_connect { CONNECT_HEIGHT } else { 0 };
+    let fixed = STATUS_HEIGHT + connect_h + LABEL_HEIGHT + EDITOR_HEIGHT;
     let peers_h = area.height.saturating_sub(fixed);
     let status = Rect { x: area.x, y: area.y, width: area.width, height: STATUS_HEIGHT };
-    let peers = Rect { x: area.x, y: status.bottom(), width: area.width, height: peers_h };
+    let connect = Rect { x: area.x, y: status.bottom(), width: area.width, height: connect_h };
+    let peers = Rect { x: area.x, y: connect.bottom(), width: area.width, height: peers_h };
     let label = Rect { x: area.x, y: peers.bottom(), width: area.width, height: LABEL_HEIGHT };
     let editor = Rect { x: area.x, y: label.bottom(), width: area.width, height: EDITOR_HEIGHT };
-    (status, peers, label, editor)
+    (status, connect, peers, label, editor)
 }
 
 /// Render the whole app into a frame. Factored out of the io::Result wrapper so it can be driven
 /// by a `TestBackend` in tests.
 pub fn draw_frame(frame: &mut Frame, state: &AppState, editor: &Editor) {
     let area = frame.area();
-    let (status_area, peers_area, label_area, editor_area) = layout(area);
+    let (status_area, connect_area, peers_area, label_area, editor_area) =
+        layout(area, state.connect.is_some());
 
     // Status line.
     frame.render_widget(
         Paragraph::new(state.status.clone()).style(Style::default().fg(Color::DarkGray)),
         status_area,
     );
+
+    // Connection-string line (host only): a shareable `livechat1:…` string the host hands out.
+    if let Some(s) = &state.connect {
+        frame.render_widget(
+            Paragraph::new(s.clone()).style(Style::default().fg(Color::Yellow)),
+            connect_area,
+        );
+    }
 
     // Peer area (round border) + the stacked peer boxes inside.
     let peers_block = Block::default()
@@ -543,6 +571,23 @@ mod tests {
         assert!(rendered.contains("hi there"), "peer text present");
         assert!(rendered.contains("you — Alice"), "self label present");
         assert!(rendered.contains("draft"), "editor text present");
+    }
+
+    #[test]
+    fn connect_string_renders_on_its_own_line() {
+        let mut state = AppState::new();
+        state.welcomed = true;
+        state.name = Some("Alice".into());
+        state.status = "hosting as Alice".into();
+        state.apply_event(UiEvent::ConnectString {
+            text: "livechat1:eyJob3N0IjoiMTkyLjAuMi41IiwicG9ydCI6NTAwMCwicGFzc3dvcmQiOiJTRUNSRVQifQ==".into(),
+        });
+        let rendered = draw_to_buffer(&state, &Editor::new(), 80, 24);
+        assert!(
+            rendered.contains("livechat1:"),
+            "connection string rendered: {rendered}"
+        );
+        assert!(state.connect.is_some());
     }
 
     #[test]

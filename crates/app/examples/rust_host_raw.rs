@@ -25,6 +25,7 @@ async fn main() {
             password: args.password,
             name: args.name,
             bind: args.bind,
+            connect: None,
         },
         event_tx,
         cmd_rx,

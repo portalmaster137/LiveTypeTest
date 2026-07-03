@@ -21,6 +21,9 @@ pub enum UiEvent {
     Peer { peer_id: String, name: String, text: String },
     /// Host refused the connection (e.g. wrong password).
     Rejected { reason: String },
+    /// The host's shareable connection string (`livechat1:…`); rendered on a dedicated line so
+    /// the host can copy it to hand out to clients.
+    ConnectString { text: String },
     /// Free-form status line (listening, connecting, disconnected, ...).
     Status { text: String },
     /// The connection was lost and is not coming back.
@@ -45,6 +48,7 @@ impl fmt::Display for UiEvent {
                 write!(f, "peer {peer_id} ({name}): {:?}", text)
             }
             UiEvent::Rejected { reason } => write!(f, "rejected: {reason}"),
+            UiEvent::ConnectString { text } => write!(f, "connect: {text}"),
             UiEvent::Status { text } => write!(f, "status: {text}"),
             UiEvent::Disconnected => write!(f, "disconnected"),
         }

@@ -30,17 +30,35 @@ Or just `cargo run --release -- ...` to build-and-run in one step.
 
 ## Usage
 
-Run one terminal as the host and one terminal per client.
+Run one terminal as the host and one terminal per client. With no subcommand, the program
+walks you through the options interactively (host/client, name, password, port, …).
+
+```bash
+cargo run --release               # interactive prompts
+```
 
 **Host:**
 
 ```bash
-cargo run --release -- host --port 5000 --password SECRET --name Alice
+cargo run --release -- host --password SECRET --name Alice
 ```
+
+On startup the host prints a **connection string** (also shown on a line in the TUI) encoding
+its address, port, and password — but **not** a name, since each client supplies their own:
+
+```
+livechat1:eyJob3N0IjoiMTkyLjAuMi41IiwicG9ydCI6NTAwMCwicGFzc3dvcmQiOiJTRUNSRVQifQ==
+```
+
+Share that string with clients.
 
 **Client:**
 
 ```bash
+# Easy: paste the connection string, just add your name.
+cargo run --release -- client --connect livechat1:eyJob3... --name Bob
+
+# Or spell the details out:
 cargo run --release -- client --host <host-ip> --port 5000 --password SECRET --name Bob
 ```
 
@@ -49,10 +67,12 @@ Flags:
 | Flag         | host | client | default     | meaning                                       |
 |--------------|:----:|:------:|-------------|-----------------------------------------------|
 | `--port`     |  ✓   |   ✓    | `5000`      | port to listen on / connect to                 |
-| `--password` |  ✓   |   ✓    | — (required)| shared password                                |
+| `--password` |  ✓   |   ✓    | — (required)| shared password (or via `--connect`)          |
 | `--name`     |  ✓   |   ✓    | — (required)| your display name (de-duplicated on collision) |
 | `--bind`     |  ✓   |        | `0.0.0.0`   | interface to bind (default = all)             |
-| `--host`     |      |   ✓    | — (required)| host address to connect to                     |
+| `--advertise`|  ✓   |        | auto-detect | address to put in the connection string        |
+| `--host`     |      |   ✓    | — (required)| host address to connect to (or via `--connect`)|
+| `--connect`  |      |   ✓    | —           | paste a `livechat1:…` string; supplies host/port/password |
 
 In the TUI: type in the bottom box to broadcast live. `PageUp`/`PageDown` scroll the peer
 area. Press **Ctrl+Q** to quit.
@@ -119,7 +139,9 @@ crates/
   app/             # the `livechat` binary
     src/
       main.rs          # clap entrypoint (host|client) + channel wiring
+      connect.rs       # connection-string encode/decode (livechat1:base64(json))
       events.rs        # UiEvent / UiCommand (UI <-> network boundary)
+      prompt.rs        # interactive prompts (no-subcommand mode)
       net/
         io.rs          # async read_frame / write_frame
         host.rs        # host actor + per-conn reader/writer tasks
